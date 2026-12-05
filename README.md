@@ -63,9 +63,11 @@
 把下面这句话直接复制发给你正在用的 AI 智能体（Antigravity / Codex / Claude Code / Cursor / WorkBuddy 等）：
 
 ```text
-帮我按这份指南把「小柄口播免费精修 Skill」装到你对应的 Skill 目录里，装好后先帮我体检一下我的电脑硬件，列一张我能免费用的功能清单：
+帮我读一下这个安装指南，把「小柄口播免费精修 Skill」装到你对应的 Skill 目录里，装好后按里面的流程一步步引导我使用：
 https://raw.githubusercontent.com/dbwang1126-max/xiaobing-koubo-skill/main/INSTALL.md
 ```
+
+> 💡 **v1.1.0 全新四阶段傻瓜式向导体验**：装好后 AI 不会扔给你一堆看不懂的终端日志，而是先亮出 4 个阶段进度地图 → 问你回复 `1` 启动电脑体检 → 给出一张带 `1`–`12` 序号的功能点菜单 → 支持随时回复 **`工作台`** 打开网页拖拽，或直接在对话框**回复功能序号 + 丢视频**一步步完成！
 
 ### 或者：不懂 AI 命令行？双击直接用本地可视化工作台！
 1. 下载本仓库并解压（需本机有免费的 `uv` 与 `FFmpeg`，详见 [INSTALL.md](INSTALL.md)）。
