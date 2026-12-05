@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小柄口播免费精修工作台 · xiaobing-koubo-skill</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="glow glow-1"></div>
+  <div class="glow glow-2"></div>
+
+  <div class="wrap">
+    <!-- 顶栏 -->
+    <header class="header glass">
+      <div class="brand">
+        <div class="logo">XB</div>
+        <div>
+          <h1>小柄口播免费精修工作台</h1>
+          <div class="sub">100% 本地免费 · 硬件体检分级 · 7 级录音棚声音 · 发图仿色 · 10 秒 A/B 对比预览</div>
+        </div>
+      </div>
+      <div class="header-right">
+        <span class="tier-pill" id="tierBadge">硬件体检中...</span>
+        <button class="btn btn-ghost btn-sm" id="btnRediagnose">↻ 重新体检电脑</button>
+      </div>
+    </header>
+
+    <!-- 硬件能力体检卡片 -->
+    <section class="glass card" id="doctorSection">
+      <div class="card-head">
+        <div>
+          <h2>🩺 第一步：你的电脑硬件体检与可用功能清单</h2>
+          <p class="muted" id="doctorSummary">正在扫描操作系统、显卡型号、编码器与免费依赖...</p>
+        </div>
+        <button class="btn btn-ghost btn-xs" id="btnToggleCaps">展开 / 收起 12 项硬件能力明细</button>
+      </div>
+      <div class="hw-grid" id="hwGrid"></div>
+      <div class="cap-list hidden" id="capList"></div>
+    </section>
+
+    <!-- 核心双栏工作区 -->
+    <div class="main-grid">
+      <!-- 左侧：素材输入 + 三大功能配置 -->
+      <div class="col-left">
+        <!-- 素材拖放区 -->
+        <section class="glass card">
+          <div class="card-head">
+            <h2>🎬 第二步：拖入口播原片（支持直接贴本机路径，零拷贝）</h2>
+          </div>
+
+          <div class="dropzone" id="videoDropzone">
+            <input type="file" id="videoFileInput" accept="video/*" hidden />
+            <div class="dz-icon">📹</div>
+            <div class="dz-title">点击或把口播原片 MP4 / MOV 拖到这里</div>
+            <div class="dz-sub" id="videoDropHint">纯本地处理，不上传云端 · 放进来立刻自动诊断亮度、偏色、底噪与停顿</div>
+          </div>
+
+          <div class="path-row">
+            <input type="text" id="videoPathInput" placeholder="或者直接粘贴本机视频绝对路径（如 D:\素材\原片.mp4），按右侧诊断按钮..." />
+            <button class="btn btn-secondary btn-sm" id="btnDiagnoseVideo">🔍 诊断原片</button>
+          </div>
+
+          <!-- 原片自动诊断结果 -->
+          <div id="videoDiagBox" class="diag-box hidden"></div>
+        </section>
+
+        <!-- 模块 1：口播基础精剪 -->
+        <section class="glass card">
+          <div class="card-head">
+            <h3>✂️ 模块一：口播基础精剪（防吞轻尾字 + 0.000ms 口型锁）</h3>
+          </div>
+          <div class="toggle-grid">
+            <label class="switch-card">
+              <input type="checkbox" id="optTrimSilences" />
+              <div>
+                <strong>自动清理气口与长停顿</strong>
+                <span>-44dB 低阈值 + 140ms 句尾保护，绝不切掉每句最后一个轻字</span>
+              </div>
+            </label>
+            <div class="field-card">
+              <label for="optSpeed">保音高微提速（配乐保持原速）</label>
+              <select id="optSpeed">
+                <option value="1.0" selected>1.00× 原速自然</option>
+                <option value="1.05">1.05× 轻快利落</option>
+                <option value="1.08">1.08× 紧凑口播</option>
+                <option value="1.10">1.10× 短视频黄金节奏（小柄同款）</option>
+                <option value="1.15">1.15× 快讯提速</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <!-- 模块 2：画面质感与发图仿色 -->
+        <section class="glass card">
+          <div class="card-head">
+            <h3>🎨 模块二：画面升级 · 智能补光 · 发图仿色</h3>
+          </div>
+          <div class="toggle-grid">
+            <label class="switch-card">
+              <input type="checkbox" id="optUpscale4k" checked />
+              <div>
+                <strong>清晰度升级 / 4K 增强</strong>
+                <span>自动按显卡选最佳清晰度管线，1080p 原片一键升级 4K</span>
+              </div>
+            </label>
+            <label class="switch-card">
+              <input type="checkbox" id="optBeautyProtect" />
+              <div>
+                <strong>已美颜原片「防过塑保护」</strong>
+                <span>相机已开美颜时务必勾选！防二次磨皮变塑料假面</span>
+              </div>
+            </label>
+            <div class="field-card">
+              <label for="optTargetFps">帧率统一（治手机 VFR 音画错位）</label>
+              <select id="optTargetFps">
+                <option value="0" selected>智能保持原片帧率并锁 CFR 稳帧</option>
+                <option value="30">统一 30 fps（标准口播）</option>
+                <option value="50">统一 50 fps（高帧流畅）</option>
+                <option value="60">统一 60 fps（极速顺滑）</option>
+              </select>
+            </div>
+            <div class="field-card">
+              <label for="optLighting">智能画面补光</label>
+              <select id="optLighting">
+                <option value="off">关闭补光</option>
+                <option value="light" selected>轻柔补光（自然提气色）</option>
+                <option value="medium">标准柔光箱补光（室内暗光推荐）</option>
+                <option value="strong">强力暗房救场补光</option>
+              </select>
+            </div>
+            <div class="field-card full">
+              <label for="optColorPreset">内置电影级调色预设（未传参考图时生效）</label>
+              <select id="optColorPreset">
+                <option value="natural_clean" selected>自然通透去黄（推荐日常室内口播）</option>
+                <option value="dark_tech">暗黑科技冷调（AI 自媒体频道风）</option>
+                <option value="warm_skin">暖调日系好气色</option>
+                <option value="news_crisp">高清新闻质感</option>
+                <option value="cinema_teal">电影青橙质感</option>
+                <option value="none">原片色彩（不调色）</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 发图仿色专属区 -->
+          <div class="ref-box">
+            <div class="ref-head">
+              <strong>🖼️ 特色玩法 · 发图仿色（丢一张喜欢的图，自动配灯光和色调）</strong>
+              <button class="btn btn-ghost btn-xs hidden" id="btnClearRef">清除参考图</button>
+            </div>
+            <div class="ref-body">
+              <div class="dropzone dz-mini" id="refDropzone">
+                <input type="file" id="refFileInput" accept="image/*" hidden />
+                <img id="refThumb" class="ref-thumb hidden" alt="参考图预览" />
+                <div id="refDropText">点击或拖入一张电影剧照 / 博主截图作为色调参考图（带肤色保护，人脸不发绿）</div>
+              </div>
+              <div class="slider-row">
+                <label>仿色强度：<strong id="colorStrengthVal">65%</strong></label>
+                <input type="range" id="optColorStrength" min="20" max="95" value="65" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 模块 3：录音棚级声音母带 + 自动配乐 -->
+        <section class="glass card">
+          <div class="card-head">
+            <h3>🎙️ 模块三：7 级录音棚人声美化 + 自动配乐闪避</h3>
+          </div>
+          <div class="toggle-grid">
+            <label class="switch-card">
+              <input type="checkbox" id="optStudioVoice" checked />
+              <div>
+                <strong>7 级录音棚级人声精修</strong>
+                <span>去喷麦 + 去口水音 + WPE 去卧室回音 + 降噪 + 去齿音 + 广播级暖感 EQ</span>
+              </div>
+            </label>
+            <label class="switch-card">
+              <input type="checkbox" id="optSoftTail" checked />
+              <div>
+                <strong>轻尾字防吞字托底</strong>
+                <span>每句最后变轻的尾字自动柔和托升，绝不掉进配乐里</span>
+              </div>
+            </label>
+            <div class="field-card">
+              <label for="optVoiceWarmth">人声质感音色</label>
+              <select id="optVoiceWarmth">
+                <option value="broadcast" selected>标准广播棚（磁性清晰平衡）</option>
+                <option value="podcast_warm">暖厚播客感（胸腔更饱满）</option>
+                <option value="crisp_clean">清亮通透感（高频更利落）</option>
+              </select>
+            </div>
+            <div class="field-card">
+              <label for="optTargetLufs">成品平台响度标准</label>
+              <select id="optTargetLufs">
+                <option value="-12.0" selected>-12 LUFS（抖音 / 小红书外放响亮甜点）</option>
+                <option value="-14.0">-14 LUFS（B站 / YouTube 舒适标准）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ref-box" style="margin-top:12px;">
+            <div class="ref-head">
+              <strong>🎵 自动配乐 &amp; 说话智能闪避（可选，导入你的免版税 MP3/WAV）</strong>
+              <button class="btn btn-ghost btn-xs hidden" id="btnClearBgm">清除配乐</button>
+            </div>
+            <div class="path-row" style="margin-top:8px;">
+              <input type="file" id="bgmFileInput" accept="audio/*" hidden />
+              <button class="btn btn-ghost btn-sm" id="btnPickBgm">📂 选择本地 BGM</button>
+              <input type="text" id="bgmPathInput" placeholder="留空不加配乐；或选入本地 MP3，人说话自动压低、停顿温柔抬起..." />
+            </div>
+            <div class="slider-row" style="margin-top:8px;">
+              <label>配乐音量（相对人声）：<strong id="bgmDbVal">-18 dB</strong></label>
+              <input type="range" id="optBgmDb" min="-26" max="-12" value="-18" />
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 右侧：实时对比预览 & 导出舱 -->
+      <div class="col-right">
+        <section class="glass card sticky-card">
+          <div class="card-head">
+            <h2>⚡ 第三步：10 秒前后对比预览 &amp; 一键出片</h2>
+          </div>
+
+          <div class="action-stack">
+            <button class="btn btn-primary btn-lg" id="btnPreviewAb" disabled>
+              🎬 先生成 10 秒「前后分屏对比」样片（推荐）
+            </button>
+            <button class="btn btn-secondary btn-lg" id="btnRunFull" disabled>
+              🚀 满意了！一键全片免费精修导出
+            </button>
+          </div>
+
+          <!-- 实时进度条 -->
+          <div id="progressBox" class="progress-box hidden">
+            <div class="progress-head">
+              <span id="progressMsg">准备就绪...</span>
+              <strong id="progressPct">0%</strong>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+          </div>
+
+          <!-- 视频播放器 -->
+          <div class="player-wrap" id="playerWrap">
+            <div class="player-empty" id="playerEmpty">
+              <div style="font-size:32px;margin-bottom:8px;">✨</div>
+              <div>先在左侧放入一段口播视频</div>
+              <div class="muted" style="margin-top:4px;">点击「10 秒前后分屏对比」，十几秒即可边看左右画质分屏、边听前 5 秒原声 → 后 5 秒录音棚声震撼对比！</div>
+            </div>
+            <video id="previewPlayer" class="hidden" controls playsinline></video>
+          </div>
+
+          <!-- 本次输出报告 -->
+          <div id="resultSummaryBox" class="result-box hidden"></div>
+
+          <!-- 历史导出列表 -->
+          <div class="outputs-section">
+            <div class="card-head" style="margin-bottom:8px;">
+              <h3>📁 最近本地导出成品</h3>
+              <button class="btn btn-ghost btn-xs" id="btnRefreshOutputs">↻</button>
+            </div>
+            <div id="outputsList" class="outputs-list">
+              <div class="muted">暂无导出文件</div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

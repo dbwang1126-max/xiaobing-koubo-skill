@@ -1,0 +1,21 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Local Studio runtime uploads & rendered videos (NEVER commit user media!)
+studio_app/workspace/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.m4a
+*.cube
+*.tmp
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
