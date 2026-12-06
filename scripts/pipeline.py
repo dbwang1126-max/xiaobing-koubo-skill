@@ -13,7 +13,7 @@
 # -*- coding: utf-8 -*-
 """
 小柄口播免费精修 Skill — 统一命令行总入口 (pipeline.py)
-供任意 AI 智能体 (Antigravity / Codex / Claude Code / Cursor / WorkBuddy / 豆包等) 一条命令调用！
+供任意 AI 智能体 (Antigravity / Codex / Claude Code / Cursor 及主流国产智能体) 一条命令调用！
 
 示例:
   uv run scripts/pipeline.py doctor --video raw.mp4
@@ -48,8 +48,9 @@ def _add_polish_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--denoise-strength", type=float, default=0.62, help="自适应降噪强度 (0.0~0.85)")
     p.add_argument("--voice-warmth", default="broadcast", choices=["broadcast", "podcast_warm", "crisp_clean"], help="人声 EQ 质感预设")
     p.add_argument("--no-soft-tail", action="store_true", help="关闭轻尾字防吞字托底")
-    p.add_argument("--trim-silences", action="store_true", help="开启自动清理长停顿（含 -44dB / 140ms 轻尾字保护）")
-    p.add_argument("--keep-ranges", default="", help="可选：AI 语义精剪后的保留时间段列表，如 '6.20-26.40,27.30-33.40'（自动删除口误重说/吸鼻/废词）")
+    p.add_argument("--trim-silences", action="store_true", help="开启自动清理长停顿（v1.2.0 5ms声学吸附 + 65ms自然气口 + 24ms交叉淡化，防吞轻尾字且句间丝滑连贯）")
+    p.add_argument("--keep-ranges", default="", help="可选：AI 语义精剪后的保留时间段列表，如 '6.20-26.40,27.30-33.40'（自动删除口误重说/吸鼻/废词并自动优化句间连贯）")
+    p.add_argument("--no-continuity-tighten", action="store_true", help="关闭 --keep-ranges 自动句间微停顿收紧（仅在需保留纯原生停顿时使用）")
     p.add_argument("--speed", type=float, default=1.0, help="保音高微提速倍率 (1.0=原速, 常用 1.08 或 1.10)")
     p.add_argument("--bgm", default="", help="可选：免版税背景音乐路径 (.mp3/.wav)，自动说话闪避")
     p.add_argument("--bgm-db", type=float, default=-18.0, help="配乐相对人声响度 dB (默认 -18.0)")
@@ -84,6 +85,7 @@ def _opts_from_args(args: argparse.Namespace) -> dict:
         "soft_tail_protect": not bool(args.no_soft_tail),
         "trim_silences": bool(args.trim_silences),
         "keep_ranges": _parse_keep_ranges(getattr(args, "keep_ranges", "")),
+        "tighten_continuity": not bool(getattr(args, "no_continuity_tighten", False)),
         "speed": float(args.speed),
         "bgm_path": args.bgm,
         "bgm_rel_db": float(args.bgm_db),

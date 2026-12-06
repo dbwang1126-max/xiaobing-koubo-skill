@@ -33,6 +33,7 @@ from audio_studio import (
     detect_speech_segments,
     enhance_vocal_wav,
     mix_bgm_and_master_lufs,
+    refine_keep_ranges_continuous,
 )
 from color_match import generate_reference_cube_lut
 from env_utils import (
@@ -203,17 +204,18 @@ def build_video_filter_chain(
                 vfs.append("hqdn3d=3.5:2.8:6.0:5.0")
             vfs.append(f"scale={tw}:{th}:flags=lanczos+accurate_rnd+full_chroma_int")
             if beauty_protect:
-                vfs.append("cas=strength=0.26")
+                # 已美颜原片禁止强锐化与压黑（防止眼神/睫毛边缘显假或变塑料）
+                vfs.append("cas=strength=0.14")
             else:
-                vfs.append("unsharp=lx=7:ly=7:la=0.95:cx=3:cy=3:ca=0.25")
-                vfs.append("cas=strength=0.70")
+                vfs.append("unsharp=lx=7:ly=7:la=0.72:cx=3:cy=3:ca=0.18")
+                vfs.append("cas=strength=0.48")
         else:
             # 本身已是 4K，仅做干净清晰度微提
             if beauty_protect:
-                vfs.append("cas=strength=0.16")
+                vfs.append("cas=strength=0.10")
             else:
-                vfs.append("unsharp=lx=5:ly=5:la=0.50:cx=3:cy=3:ca=0.15")
-                vfs.append("cas=strength=0.38")
+                vfs.append("unsharp=lx=5:ly=5:la=0.42:cx=3:cy=3:ca=0.12")
+                vfs.append("cas=strength=0.32")
     else:
         if not beauty_protect and opts.get("light_sharpen", True):
             vfs.append("hqdn3d=2.2:1.8:4.0:3.0")
@@ -264,9 +266,10 @@ def _apply_speed_and_trim_audio_video(
     spf = sr / float(fps)  # 30fps->1600, 50fps->960, 60fps->800 (全为精确整数!)
 
     seg_video_files: list[Path] = []
-    seg_audio_chunks: list[np.ndarray] = []
+    seg_audio_pieces: list[tuple[np.ndarray, int, int]] = []
     total_out_frames = 0
     orig_total_frames = sum(max(0, b - a) for a, b in segments)
+    xfade_n = int(0.024 * sr)  # 24ms 等功率升余弦重叠交叉淡化，彻底消除句间断层感与爆音！
 
     for idx, (f0, f1) in enumerate(segments):
         if f1 <= f0:
@@ -301,9 +304,14 @@ def _apply_speed_and_trim_audio_video(
             raise RuntimeError(f"视频切片渲染失败 (段 {idx}): {r_v.stderr}")
         seg_video_files.append(seg_v_path)
 
-        # 2. 音频精确样本切片 + 如需提速则经 FFmpeg atempo 精确锁定 target_samples
-        i0 = max(0, int(round(f0 * spf)))
-        i1 = min(len(vocal), int(round(f1 * spf)))
+        # 2. 音频精确样本切片（多取 24ms 前导样本供等功率升余弦交叉淡化，严格零帧漂移！）
+        extra_lead = xfade_n if idx > 0 else 0
+        raw_lead = int(round(extra_lead * eff_speed))
+        i0_raw = int(round(f0 * spf))
+        i0 = max(0, i0_raw - raw_lead)
+        actual_raw_lead = i0_raw - i0
+        actual_lead_out = int(round(actual_raw_lead / eff_speed))
+        i1 = min(len(vocal), int(round(f1 * spf)) + int(0.04 * sr))
         chunk = vocal[i0:i1]
         if abs(eff_speed - 1.0) > 0.002 and len(chunk) > 256:
             a_in = work_dir / f"a_in_{idx:04d}.wav"
@@ -318,24 +326,41 @@ def _apply_speed_and_trim_audio_video(
                 if chunk.ndim > 1:
                     chunk = chunk.mean(axis=1)
 
-        # 严格补齐/截齐至精确 target_samples 并做 4ms 边缘极短平滑防接缝爆音
-        if len(chunk) < target_samples:
-            chunk = np.pad(chunk, (0, target_samples - len(chunk)))
+        want_n = target_samples + actual_lead_out
+        if len(chunk) < want_n:
+            chunk = np.pad(chunk, (0, want_n - len(chunk)))
         else:
-            chunk = chunk[:target_samples]
-        fade_n = min(int(0.004 * sr), len(chunk) // 4)
-        if fade_n > 1:
-            ramp = np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
-            chunk[:fade_n] *= ramp
-            chunk[-fade_n:] *= ramp[::-1]
-        seg_audio_chunks.append(chunk.astype(np.float32))
+            chunk = chunk[:want_n]
+        seg_audio_pieces.append((chunk.astype(np.float32), target_samples, actual_lead_out))
 
         if progress_cb:
             pct = 45 + int(35 * (idx + 1) / max(1, len(segments)))
-            progress_cb(pct, f"零漂移精剪渲染片段 {idx + 1}/{len(segments)}...")
+            progress_cb(pct, f"零漂移连贯精剪渲染片段 {idx + 1}/{len(segments)}...")
 
-    # 拼接音频与视频（无损 concat copy）
-    full_audio = np.concatenate(seg_audio_chunks, axis=0) if seg_audio_chunks else vocal
+    # 等功率升余弦重叠拼接（保证每段起始点严格锁死在 pos = out_f0 * spf，句间丝滑无断层！）
+    if seg_audio_pieces:
+        total_out_samples = sum(n for _, n, _ in seg_audio_pieces)
+        full_audio = np.zeros(total_out_samples, dtype=np.float32)
+        pos = 0
+        for p_idx, (chunk, need_n, lead_n) in enumerate(seg_audio_pieces):
+            if p_idx == 0:
+                full_audio[0:need_n] = chunk[lead_n : lead_n + need_n]
+            else:
+                xf = min(xfade_n, lead_n, pos, need_n)
+                if xf > 4:
+                    t_rad = np.linspace(0.0, np.pi * 0.5, xf, dtype=np.float32)
+                    full_audio[pos - xf : pos] = (
+                        full_audio[pos - xf : pos] * np.cos(t_rad)
+                        + chunk[lead_n - xf : lead_n] * np.sin(t_rad)
+                    )
+                full_audio[pos : pos + need_n] = chunk[lead_n : lead_n + need_n]
+            pos += need_n
+        fi = min(int(0.010 * sr), len(full_audio) // 4)
+        if fi > 1:
+            full_audio[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)
+            full_audio[-fi:] *= np.linspace(1.0, 0.0, fi, dtype=np.float32)
+    else:
+        full_audio = vocal
     sf.write(str(out_vocal_wav), full_audio, sr, subtype="PCM_24")
 
     concat_txt = work_dir / "concat.txt"
@@ -629,21 +654,31 @@ def run_full_polish(
                 if f1 - f0 >= 2:
                     parsed_keep_frames.append((f0, f1))
 
-        if meta["has_audio"] and (parsed_keep_frames or trim_silences or abs(speed - 1.0) > 0.005):
+        if meta["has_audio"] and (keep_ranges_raw or trim_silences or abs(speed - 1.0) > 0.005):
             v_arr, _ = sf.read(str(enh_wav), dtype="float32")
-            if parsed_keep_frames:
+            if v_arr.ndim > 1:
+                v_arr = v_arr.mean(axis=1)
+            if keep_ranges_raw:
                 if progress_cb:
-                    progress_cb(42, f"正在按语义精剪清单（{len(parsed_keep_frames)} 段干净口播）执行零漂移切片...")
-                segments = parsed_keep_frames
+                    progress_cb(42, f"正在对语义精剪清单（{len(keep_ranges_raw)} 段）执行 5ms 句间连贯对齐与冷场收紧...")
+                if opts_eff.get("tighten_continuity", True):
+                    segments = refine_keep_ranges_continuous(
+                        v_arr,
+                        [(float(p[0]), float(p[1])) for p in keep_ranges_raw],
+                        sr=SR,
+                        fps=float(req_fps),
+                    )
+                else:
+                    segments = parsed_keep_frames
             elif trim_silences:
                 if progress_cb:
-                    progress_cb(42, "正在扫描停顿并应用 -44dB / 140ms 轻尾字安全保护...")
+                    progress_cb(42, "正在扫描句间冷场并执行 5ms 轻尾字护航 + 65ms 丝滑连贯收紧...")
                 segments = detect_speech_segments(
                     v_arr, sr=SR, fps=float(req_fps),
-                    silence_db=float(opts_eff.get("silence_db", -44.0)),
-                    min_silence_sec=float(opts_eff.get("min_silence_sec", 0.42)),
-                    head_pad_sec=0.070,
-                    tail_pad_sec=0.140,
+                    silence_db=float(opts_eff.get("silence_db", -42.5)),
+                    min_silence_sec=float(opts_eff.get("min_silence_sec", 0.30)),
+                    head_pad_sec=0.025,
+                    tail_pad_sec=0.042,
                 )
             else:
                 total_f = max(2, int(round(len(v_arr) / float(SR) * req_fps)))

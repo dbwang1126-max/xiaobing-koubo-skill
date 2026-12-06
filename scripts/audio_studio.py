@@ -21,7 +21,7 @@
   5. 广播棚 EQ + 双级压缩 + 轻模拟暖色饱和（pedalboard，自带纯 SciPy 兜底）
   6. 轻尾字防吞字托底器（Soft-Tail Upward Leveler，保护 -41 ~ -16 dBFS 句尾轻字）
   7. FFT 互相关强制回锁 0.000ms 零延迟口型对齐
-  8. 气口 / 长停顿安全检测（-44dB 低阈值 + 70ms 句首 + 140ms 句尾保护，绝不吞最后一个字）
+  8. 句间自然连贯 + 轻尾字双护航（5ms 声学起止精准吸附 + >0.30s 冷场压至 65ms 自然气口 + 轻尾字托底，绝不吞字也不留生硬微停顿）
   9. 自动配乐智能闪避（Sidechain Ducking）+ 短视频 LUFS 砖墙限幅母带
 """
 
@@ -250,32 +250,31 @@ def detect_speech_segments(
     wav: np.ndarray,
     sr: int = SR,
     fps: float = 30.0,
-    silence_db: float = -44.0,
-    min_silence_sec: float = 0.42,
-    head_pad_sec: float = 0.070,
-    tail_pad_sec: float = 0.140,
+    silence_db: float = -42.5,
+    min_silence_sec: float = 0.30,
+    head_pad_sec: float = 0.025,
+    tail_pad_sec: float = 0.042,
 ) -> list[tuple[int, int]]:
     """
-    安全气口/长停顿裁剪检测（带大柄专属轻尾字保护）:
-    - 静音阈值压低至 -44.0 dBFS，避免误把轻尾字当静音切掉
-    - 句首留 70ms 辅音起头，句尾留足 140ms 完整尾韵保护
+    句间自然连贯 + 轻尾字防吞字双重精剪检测（v1.2.0 升级）:
+    - 5ms 高精度 RMS 声学包络扫描：只裁掉真正 >= 0.30s 的句间冷场，收紧为约 65ms 自然呼吸衔接
+    - 句尾按 -42.5 dBFS 真实尾音衰减点再留 42ms 尾韵，搭配 Soft-Tail Upward Leveler 托底，
+      彻底根治「既要保轻尾字、又不能在句与句之间留下生硬小停顿」的两难痛点！
     - 返回严格对齐到目标帧率整数帧的保留片段列表 [(start_frame, end_frame), ...]
     """
     total_frames = max(1, int(round(len(wav) / sr * fps)))
-    hop = int(0.010 * sr)  # 10ms 精细步进
+    hop = int(0.005 * sr)  # 5ms 声学精细步进
     n_hops = len(wav) // hop
-    if n_hops < 20:
+    if n_hops < 40:
         return [(0, total_frames)]
 
     frames = wav[: n_hops * hop].reshape(n_hops, hop)
     rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
     db = 20.0 * np.log10(rms)
 
-    # 平滑 30ms 避免瞬间辅音空隙断裂
     active = db >= silence_db
-    min_sil_hops = int(round(min_silence_sec / 0.010))
+    min_sil_hops = int(round(min_silence_sec / 0.005))
 
-    # 仅保留真正 >= min_silence_sec 的长冷场为静音，其余小气口保留自然呼吸感
     keep = np.ones(n_hops, dtype=bool)
     i = 0
     while i < n_hops:
@@ -284,16 +283,14 @@ def detect_speech_segments(
             while j < n_hops and not active[j]:
                 j += 1
             if (j - i) >= min_sil_hops:
-                # 切掉中间冗余空白，给前句留 tail_pad、给后句留 head_pad
-                cut_s = i + int(round(tail_pad_sec / 0.010))
-                cut_e = j - int(round(head_pad_sec / 0.010))
+                cut_s = 0 if i == 0 else i + int(round(tail_pad_sec / 0.005))
+                cut_e = n_hops if j == n_hops else j - int(round(head_pad_sec / 0.005))
                 if cut_e > cut_s:
                     keep[cut_s:cut_e] = False
             i = j
         else:
             i += 1
 
-    # 转为连续时间区间再量化至整数帧
     segs_sec: list[tuple[float, float]] = []
     in_seg = False
     s_idx = 0
@@ -302,26 +299,122 @@ def detect_speech_segments(
             s_idx = idx
             in_seg = True
         elif not k and in_seg:
-            segs_sec.append((s_idx * 0.010, idx * 0.010))
+            segs_sec.append((s_idx * 0.005, idx * 0.005))
             in_seg = False
     if in_seg:
-        segs_sec.append((s_idx * 0.010, n_hops * 0.010))
+        segs_sec.append((s_idx * 0.005, n_hops * 0.005))
 
     if not segs_sec:
         return [(0, total_frames)]
 
-    # 合并极短间隔并量化为整数帧
     frame_segs: list[tuple[int, int]] = []
     for s_t, e_t in segs_sec:
         f0 = max(0, int(math.floor(s_t * fps)))
         f1 = min(total_frames, int(math.ceil(e_t * fps)))
         if f1 - f0 < max(2, int(0.08 * fps)):
             continue
-        if frame_segs and f0 <= frame_segs[-1][1] + 2:
+        if frame_segs and f0 <= frame_segs[-1][1] + 1:
             frame_segs[-1] = (frame_segs[-1][0], max(frame_segs[-1][1], f1))
         else:
             frame_segs.append((f0, f1))
 
+    return frame_segs or [(0, total_frames)]
+
+
+def refine_keep_ranges_continuous(
+    wav: np.ndarray,
+    keep_ranges_sec: list[tuple[float, float]],
+    sr: int = SR,
+    fps: float = 30.0,
+    max_internal_sil_sec: float = 0.30,
+    keep_breath_sec: float = 0.065,
+    sil_db: float = -42.5,
+) -> list[tuple[int, int]]:
+    """
+    语义精剪句间连贯优化器（v1.2.0 新增）:
+    对 AI 给出的 `--keep-ranges` 执行两步无痕顺滑精修：
+      1. 5ms 声学起止微吸附（±20ms 安全窗口，绝不误吞相邻重录词，同时剥掉多余句首/句尾冷空气）
+      2. 自动压缩段内 >0.30s 的长停顿至 65ms 自然气口（40ms 句尾衰减 + 25ms 下句起音）
+    配合 video_polish.py 的 24ms 等功率升余弦交叉淡化，让每句话严丝合缝自然连贯！
+    """
+    total_frames = max(1, int(round(len(wav) / sr * fps)))
+    dur = len(wav) / float(sr)
+    hop = int(0.005 * sr)
+    n_win = len(wav) // hop
+    if n_win < 20 or not keep_ranges_sec:
+        return [(0, total_frames)]
+
+    rms_5ms = np.sqrt(np.mean(wav[: n_win * hop].reshape(n_win, hop) ** 2, axis=1) + 1e-12)
+    db_5ms = 20.0 * np.log10(rms_5ms + 1e-12)
+
+    def _snap_start(t_hint: float) -> float:
+        i0 = max(0, int((t_hint - 0.015) / 0.005))
+        i1 = min(n_win - 1, int((t_hint + 0.025) / 0.005))
+        idx = int(t_hint / 0.005)
+        for i in range(i0, i1 + 1):
+            if db_5ms[i] > -36.0:
+                idx = i
+                break
+        return max(0.0, idx * 0.005 - 0.018)
+
+    def _snap_end(t_hint: float) -> float:
+        i0 = max(0, int((t_hint - 0.020) / 0.005))
+        i1 = min(n_win - 1, int((t_hint + 0.025) / 0.005))
+        last = int(t_hint / 0.005)
+        for i in range(i0, i1 + 1):
+            if db_5ms[i] > -40.5:
+                last = i
+        return min(dur, (last + 1) * 0.005 + 0.032)
+
+    min_sil_w = int(round(max_internal_sil_sec / 0.005))
+    refined_sec: list[tuple[float, float]] = []
+    for raw_a, raw_b in keep_ranges_sec:
+        a = _snap_start(float(raw_a))
+        b = _snap_end(float(raw_b))
+        if refined_sec and a < refined_sec[-1][1] and (float(raw_a) - refined_sec[-1][1]) < 0.20:
+            a = refined_sec[-1][1]
+        if b - a < 0.10:
+            continue
+
+        ia = max(0, int(a / 0.005))
+        ib = min(n_win - 1, int(b / 0.005))
+        runs: list[tuple[int, int]] = []
+        cur = None
+        for i in range(ia, ib + 1):
+            if db_5ms[i] < sil_db:
+                if cur is None:
+                    cur = i
+            else:
+                if cur is not None:
+                    if (i - cur) >= min_sil_w:
+                        runs.append((cur, i))
+                    cur = None
+        if cur is not None and (ib - cur) >= min_sil_w:
+            runs.append((cur, ib))
+
+        if not runs:
+            refined_sec.append((a, b))
+        else:
+            pos = a
+            for r0, r1 in runs:
+                t0 = r0 * 0.005 + 0.040
+                t1 = r1 * 0.005 - max(0.015, keep_breath_sec - 0.040)
+                if t1 > t0 + 0.05 and t0 > pos + 0.08:
+                    refined_sec.append((pos, t0))
+                    pos = max(t0, t1)
+            if b > pos + 0.08:
+                refined_sec.append((pos, b))
+
+    frame_segs: list[tuple[int, int]] = []
+    for s_t, e_t in refined_sec:
+        f0 = max(0, int(round(s_t * fps)))
+        f1 = min(total_frames, int(round(e_t * fps)))
+        if f1 - f0 < 2:
+            continue
+        if frame_segs and f0 <= frame_segs[-1][1]:
+            f0 = frame_segs[-1][1]
+        if f1 - f0 >= 2:
+            frame_segs.append((f0, f1))
     return frame_segs or [(0, total_frames)]
 
 

@@ -1,6 +1,6 @@
 [project]
 name = "xiaobing-koubo-skill"
-version = "1.1.0"
+version = "1.2.0"
 description = "小柄口播免费精修 Skill — 不花一分钱，让 AI 在本地完成口播原片硬件体检、基础精剪、4K画质补光仿色与录音棚级声音母带"
 readme = "README.md"
 license = { text = "MIT" }
